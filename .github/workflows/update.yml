@@ -1,10 +1,13 @@
 name: Preise aktualisieren und veröffentlichen
 
 on:
-  schedule: # UTC; mehrere Läufe, falls die Preise für morgen später kommen
-    - cron: "23 12 * * *"
-    - cron: "23 14 * * *"
-    - cron: "23 18 * * *"
+  schedule: # deutsche Zeit; mehrere Läufe, falls die Preise für morgen später kommen
+    - cron: "0 14 * * *"
+      timezone: "Europe/Berlin"
+    - cron: "0 16 * * *"
+      timezone: "Europe/Berlin"
+    - cron: "0 20 * * *"
+      timezone: "Europe/Berlin"
   workflow_dispatch:
   push:
     branches: [main]
