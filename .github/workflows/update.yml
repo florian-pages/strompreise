@@ -1,0 +1,66 @@
+name: Preise aktualisieren und veröffentlichen
+
+on:
+  schedule: # UTC; mehrere Läufe, falls die Preise für morgen später kommen
+    - cron: "23 12 * * *"
+    - cron: "23 14 * * *"
+    - cron: "23 18 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: preise
+
+jobs:
+  preise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      pages: ${{ steps.pages.outputs.an }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: python3 scripts/update.py
+      - name: Neue Preise speichern
+        if: ${{ !cancelled() }}
+        run: |
+          git add data
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Preise aktualisiert"
+          git pull --rebase
+          git push
+      - name: Seite zusammenstellen
+        if: ${{ !cancelled() }}
+        run: mkdir _site && cp -r index.html tarif.json data _site/
+      - name: Prüfen, ob GitHub Pages eingeschaltet ist
+        id: pages
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" --silent; then echo "an=ja" >> "$GITHUB_OUTPUT"
+          else echo "::notice::GitHub Pages ist noch aus: Settings, Pages, Source: GitHub Actions"; fi
+      - if: ${{ !cancelled() && steps.pages.outputs.an == 'ja' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  seite:
+    needs: preise
+    if: ${{ !cancelled() && needs.preise.outputs.pages == 'ja' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

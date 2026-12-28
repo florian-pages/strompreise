@@ -1,0 +1,24 @@
+{
+  "name": "Tibber dynamisch, Netzgebiet Harz Energie",
+  "mwst_prozent": 19,
+  "fixpreis_ct": 35,
+  "nacht": { "von": 0, "bis": 6 },
+  "aufpreise_netto_ct": [
+    {
+      "ab": "2026-01-01",
+      "netzentgelt": 6.53,
+      "konzessionsabgabe": 1.4,
+      "umlagen": 2.946,
+      "stromsteuer": 2.05,
+      "tibber": 1.81
+    },
+    {
+      "ab": "2027-01-01",
+      "netzentgelt": 6.83,
+      "konzessionsabgabe": 1.4,
+      "umlagen": 3.621,
+      "stromsteuer": 0.1,
+      "tibber": 1.81
+    }
+  ]
+}

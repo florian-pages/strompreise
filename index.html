@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unser Strompreis</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M18 2 6 18h8l-2 12 14-17h-9z' fill='%232a78d6'/></svg>">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#14171a,#f1f3f5);--mut:light-dark(#5b636b,#a5adb5);--line:light-dark(#dfe3e7,#33383e);--soft:light-dark(#f2f4f6,#20242a);--low:light-dark(#2a78d6,#4b93ea);--high:light-dark(#d9622b,#ee8250)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:auto;padding:20px 16px 40px}
+h1{font-size:28px;line-height:1.15;margin:0 0 16px}
+button,input{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:0 14px}
+button{cursor:pointer}button:disabled{opacity:.35;cursor:default}
+:focus-visible{outline:3px solid var(--low);outline-offset:2px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);background:var(--soft);border-radius:10px;padding:4px;max-width:440px}
+.tabs button{border:0;background:none;padding:0}
+.tabs [aria-pressed=true]{background:var(--bg);font-weight:700;box-shadow:0 1px 3px #0003}
+.nav{display:flex;gap:8px;align-items:center;margin:14px 0 18px}
+.nav h2{font-size:20px;line-height:1.25;margin:0;flex:1;text-align:center}
+.nav button{font-size:20px;width:48px;padding:0;flex:none}.nav #now{font-size:16px;width:auto;padding:0 14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 24px;margin-bottom:18px}
+.stats b{display:block;font-size:26px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stats span,.mut{color:var(--mut);font-size:14px}
+.key{display:flex;flex-wrap:wrap;gap:4px 18px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#chart{display:block;width:100%;height:340px;touch-action:pan-y}
+#chart text{fill:var(--mut);font-size:13px}
+#tip{min-height:48px;margin:6px 0 0;font-variant-numeric:tabular-nums}
+.set{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;border-top:1px solid var(--line);padding-top:18px;margin-top:14px}
+.set label{display:grid;gap:4px;font-size:14px}.set input{width:150px;font-size:16px}
+.check{display:flex!important;align-items:center;gap:8px;min-height:44px}.set .check input{width:20px;min-height:20px}
+footer{margin-top:24px}footer p{margin:0 0 6px}a{color:inherit}
+@media(max-width:520px){.nav{flex-wrap:wrap}.nav h2{order:-1;flex-basis:100%}.nav #now{flex:1}#chart{height:280px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Unser Strompreis</h1>
+<div class="tabs" role="group" aria-label="Zeitraum">
+<button data-v="tag">Tag</button><button data-v="woche">Woche</button><button data-v="monat">Monat</button><button data-v="jahr">Jahr</button>
+</div>
+<div class="nav"><button id="prev" aria-label="Zurück">←</button><h2 id="title" aria-live="polite">Lädt …</h2><button id="now">Heute</button><button id="next" aria-label="Weiter">→</button></div>
+<div class="stats" id="stats"></div>
+<div class="key mut" id="key"></div>
+<svg id="chart" role="img" aria-label="Strompreise im gewählten Zeitraum"></svg>
+<p id="tip" class="mut"></p>
+<div class="set">
+<label>Fixpreis zum Vergleich, ct/kWh<input id="fix" inputmode="decimal"></label>
+<label>Datum<input id="date" type="date"></label>
+<label class="check"><input id="raw" type="checkbox"> Nur Börsenpreis zeigen</label>
+</div>
+<footer class="mut"><p id="info"></p><p>Preisdaten: Bundesnetzagentur | SMARD.de über <a href="https://www.energy-charts.info">Energy-Charts</a>, <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>. Endpreise selbst berechnet.</p></footer>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i);
+const de=(n,d=1)=>n.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+const store={get(k){try{return localStorage.getItem('strom-'+k)}catch{return null}},set(k,v){try{localStorage.setItem('strom-'+k,v)}catch{}}};
+// Tage immer als UTC-Mitternacht rechnen, damit die Zeitumstellung nicht stört
+const D=s=>new Date(s+'T00:00:00Z'),S=d=>d.toISOString().slice(0,10);
+const add=(s,n)=>{const d=D(s);d.setUTCDate(d.getUTCDate()+n);return S(d)};
+const f=(s,o)=>D(s).toLocaleDateString('de-DE',{timeZone:'UTC',...o});
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).format(new Date());
+const cache={};let cfg,idx,view='woche',cur,seq=0,pts=[];
+
+const year=y=>y<idx.von.slice(0,4)||y>idx.bis.slice(0,4)?{}:cache[y]??=fetch(`data/${y}.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).catch(()=>{delete cache[y];return{}});
+const extra=s=>{const l=cfg.aufpreise_netto_ct;let p=l[0];for(const q of l)if(q.ab<=s)p=q;return Object.entries(p).reduce((a,[k,v])=>k==='ab'?a:a+v,0)};
+const price=(s,eur)=>$('raw').checked?eur/10:(eur/10+extra(s))*(1+cfg.mwst_prozent/100);
+const fix=()=>{const v=parseFloat($('fix').value.replace(',','.'));return v>0?v:null};
+// Uhrzeit in Stunden für Eintrag i von n, auch an Tagen mit 23 oder 25 Stunden
+function hour(i,n){const q=n>25?4:1,h=i/q;if(n/q===23&&h>=2)return h+1;if(n/q===25&&h>=3)return h-1;return h}
+const clock=h=>{const m=Math.round(h*60);return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')};
+
+function range(){
+  const d=D(cur),y=d.getUTCFullYear(),m=d.getUTCMonth();
+  if(view==='tag')return[cur,cur];
+  if(view==='woche'){const a=add(cur,-((d.getUTCDay()+6)%7));return[a,add(a,6)]}
+  if(view==='monat')return[S(new Date(Date.UTC(y,m,1))),S(new Date(Date.UTC(y,m+1,0)))];
+  return[y+'-01-01',y+'-12-31'];
+}
+function kw(s){const d=D(s);d.setUTCDate(d.getUTCDate()+3);const j=new Date(Date.UTC(d.getUTCFullYear(),0,4));return 1+Math.round((d-j)/6048e5-(3-(j.getUTCDay()+6)%7)/7)}
+function title([a,b]){
+  if(view==='tag')return f(a,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  if(view==='woche')return`KW ${kw(a)}: ${f(a,{day:'numeric',month:'short'})} – ${f(b,{day:'numeric',month:'short',year:'numeric'})}`;
+  if(view==='monat')return f(a,{month:'long',year:'numeric'});
+  return a.slice(0,4);
+}
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+
+async function show(){
+  const my=++seq,[a,b]=range();
+  const years=await Promise.all([...new Set([a.slice(0,4),b.slice(0,4)])].map(year));
+  if(my!==seq)return;
+  const all=Object.assign({},...years),days=[];
+  for(let s=a;s<=b;s=add(s,1))days.push({s,v:all[s]?.map((e,i,l)=>({h:hour(i,l.length),p:price(s,e)}))});
+  $('title').textContent=title([a,b]);
+  $('prev').disabled=a<=idx.von;$('next').disabled=b>=idx.bis;$('date').value=cur;
+  document.querySelectorAll('.tabs button').forEach(t=>t.setAttribute('aria-pressed',t.dataset.v===view));
+
+  const flat=days.flatMap(d=>(d.v||[]).map(x=>({...x,s:d.s,w:24/d.v.length})));
+  if(view==='tag')pts=flat.map(x=>({p:x.p,l:clock(x.h)+' Uhr',h:x.h}));
+  else if(view==='woche')pts=days.flatMap(d=>{
+    if(!d.v)return Array.from({length:24},(_,h)=>({p:null,h,s:d.s}));
+    const by={};for(const x of d.v)(by[Math.floor(x.h)]??=[]).push(x.p);
+    return Object.keys(by).map(Number).sort((x,y)=>x-y).map(h=>({p:mean(by[h]),h,s:d.s,go:d.s,l:f(d.s,{weekday:'short',day:'numeric',month:'numeric'})+', '+h+'–'+(h+1)+' Uhr'}))});
+  else if(view==='monat')pts=days.map(d=>{const v=d.v?.map(x=>x.p);return{p:v?mean(v):null,lo:v&&Math.min(...v),hi:v&&Math.max(...v),s:d.s,go:d.s,l:f(d.s,{weekday:'short',day:'numeric',month:'long'})}});
+  else pts=Array.from({length:12},(_,m)=>{const k=a.slice(0,5)+String(m+1).padStart(2,'0'),v=days.filter(d=>d.s.startsWith(k)&&d.v).map(d=>mean(d.v.map(x=>x.p)));return{p:v.length?mean(v):null,s:k+'-01',go:k+'-01',l:f(k+'-01',{month:'long'})}});
+
+  const F=fix(),raw=$('raw').checked;
+  if(flat.length){
+    // Stunden- und Viertelstundentage gleich gewichten
+    const w=l=>l.reduce((t,x)=>t+x.p*x.w,0)/l.reduce((t,x)=>t+x.w,0);
+    const n=cfg.nacht,night=flat.filter(x=>x.h>=n.von&&x.h<n.bis),lo=flat.reduce((m,x)=>x.p<m.p?x:m),hi=flat.reduce((m,x)=>x.p>m.p?x:m);
+    const at=x=>(view==='tag'?'':f(x.s,{day:'numeric',month:'numeric'})+', ')+clock(x.h)+' Uhr';
+    const st=[[de(w(flat))+' ct','Durchschnitt'],[de(w(night))+' ct',`nachts, ${n.von}–${n.bis} Uhr`],[de(lo.p)+' ct','am günstigsten, '+at(lo)],[de(hi.p)+' ct','am teuersten, '+at(hi)]];
+    if(F&&!raw)st.push([Math.round(100*flat.reduce((t,x)=>t+(x.p<F?x.w:0),0)/flat.reduce((t,x)=>t+x.w,0))+' %','der Zeit unter dem Fixpreis']);
+    $('stats').innerHTML=st.map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  }else $('stats').innerHTML='<div><span>Für diesen Zeitraum gibt es noch keine Preise.</span></div>';
+  $('key').innerHTML='<span>ct/kWh</span>'+(F&&!raw?`<span><i style="background:var(--low)"></i>unter ${de(F)} ct</span><span><i style="background:var(--high)"></i>darüber</span>`:'')+(view==='monat'?'<span>dünne Linie: günstigster bis teuerster Preis des Tages</span>':'');
+  $('info').textContent=(raw?'Reiner Börsenpreis ohne Steuern und Abgaben.':`${cfg.name}. Endpreis inklusive Mehrwertsteuer, ohne monatliche Grundgebühren.`)+' Durchschnitte sind nicht nach eurem Verbrauch gewichtet.'+(!raw&&a<cfg.aufpreise_netto_ct[0].ab?` Vor ${cfg.aufpreise_netto_ct[0].ab.slice(0,4)} mit den Aufpreisen von ${cfg.aufpreise_netto_ct[0].ab.slice(0,4)} gerechnet.`:'');
+  draw();hint();
+}
+const hint=()=>{$('tip').textContent=view==='tag'?'Tippe auf einen Balken für den genauen Preis.':view==='jahr'?'Tippe auf einen Monat, um ihn zu öffnen.':'Tippe auf einen Balken, um den Tag zu öffnen.'};
+
+function draw(){
+  const s=$('chart'),W=s.clientWidth,H=s.clientHeight,L=34,B=26,T=14,n=pts.length,F=$('raw').checked?null:fix();
+  const vals=pts.flatMap(p=>[p.p,p.hi,p.lo]).filter(x=>x!=null);
+  if(!W||!vals.length){s.innerHTML='';return}
+  let hi=Math.max(...vals,F||0,1),lo=Math.min(...vals,0);
+  const r=(hi-lo)/4,e=10**Math.floor(Math.log10(r)),st=[1,2,5,10].find(x=>x*e>=r)*e;
+  hi=Math.ceil(hi/st)*st;lo=Math.floor(lo/st)*st;
+  const bw=(W-L)/n,x=i=>L+i*bw,y=v=>T+(hi-v)/(hi-lo)*(H-T-B),gap=bw>8?2:bw>3?1:.3;let o='';
+  for(let v=lo;v<=hi+st/2;v+=st)o+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${de(v,st<1?1:0)}</text>`;
+  pts.forEach((p,i)=>{
+    if(p.p!=null){const c=F&&p.p>=F?'--high':'--low';
+      o+=`<rect x="${x(i)+gap/2}" width="${bw-gap}" y="${Math.min(y(0),y(p.p))}" height="${Math.max(1,Math.abs(y(0)-y(p.p)))}" rx="${bw>8?3:0}" fill="var(${c})"/>`;
+      if(p.hi!=null)o+=`<line x1="${x(i)+bw/2}" x2="${x(i)+bw/2}" y1="${y(p.hi)}" y2="${y(p.lo)}" stroke="var(--ink)" stroke-opacity=".45"/>`}
+    let t='',cx=x(i)+bw/2;
+    if(view==='tag'){if(p.h%(W<520?6:3)===0){t=p.h;cx=x(i)}}
+    else if(view==='woche'){if(i&&p.h===0)o+=`<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H-B}" stroke="var(--line)"/>`;if(p.h===12)t=f(p.s,W<520?{weekday:'short'}:{weekday:'short',day:'numeric',month:'numeric'})}
+    else if(view==='monat'){const k=+p.s.slice(8);if(k===1||k%5===0)t=k+'.'}
+    else t=f(p.s,{month:W<520?'narrow':'short'});
+    if(t!=='')o+=`<text x="${cx}" y="${H-7}" text-anchor="${cx<L+8?'start':'middle'}">${t}</text>`;
+  });
+  if(F)o+=`<line x1="${L}" x2="${W}" y1="${y(F)}" y2="${y(F)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  s.innerHTML=o+`<rect id="mark" y="${T}" height="${H-T-B}" width="${Math.max(bw,2)}" fill="var(--ink)" fill-opacity=".12" visibility="hidden"/>`;
+  const at=ev=>Math.max(0,Math.min(n-1,Math.floor((ev.clientX-s.getBoundingClientRect().left-L)/bw)));
+  s.onpointermove=s.onpointerdown=ev=>{const i=at(ev),p=pts[i],m=$('mark');m.setAttribute('x',x(i));m.setAttribute('visibility','visible');
+    $('tip').textContent=p.p==null?'Noch keine Preise.':`${p.l}: ${de(p.p)} ct/kWh`+(p.hi!=null?` im Schnitt, ${de(p.lo)} bis ${de(p.hi)} ct`:'')};
+  s.onpointerleave=()=>{$('mark')?.setAttribute('visibility','hidden')};
+  s.onclick=ev=>{const p=pts[at(ev)];if(p.go&&p.p!=null){cur=p.go;view=view==='jahr'?'monat':'tag';show()}};
+  s.style.cursor=view==='tag'?'default':'pointer';
+}
+const clamp=s=>s<idx.von?idx.von:s>idx.bis?idx.bis:s;
+function step(k){
+  const[a,b]=range();
+  if(k<0?a<=idx.von:b>=idx.bis)return;
+  cur=clamp(k<0?add(a,-1):add(b,1));show();
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('now').onclick=()=>{cur=clamp(today());show()};
+document.querySelector('.tabs').onclick=e=>{const v=e.target.dataset.v;if(v){view=v;store.set('view',v);show()}};
+$('fix').oninput=()=>{store.set('fix',$('fix').value);show()};$('raw').onchange=show;
+$('date').onchange=()=>{if($('date').value){cur=clamp($('date').value);show()}};
+addEventListener('keydown',e=>{if(e.target.matches('input')||e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
+
+const get=u=>fetch(u,{cache:'no-cache'}).then(r=>{if(!r.ok)throw Error(u);return r.json()});
+Promise.all([get('tarif.json'),get('data/index.json')]).then(([c,i])=>{
+  cfg=c;idx=i;cur=clamp(today());
+  $('fix').value=store.get('fix')??de(c.fixpreis_ct,0);
+  const v=store.get('view');if(['tag','woche','monat','jahr'].includes(v))view=v;
+  $('date').min=i.von;$('date').max=i.bis;
+  show().then(()=>{const ro=new ResizeObserver(draw);ro.observe($('chart'))});
+}).catch(()=>{$('title').textContent='Die Preise konnten nicht geladen werden.'});
+}
+</script>
+</body>
+</html>
