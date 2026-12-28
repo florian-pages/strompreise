@@ -3,22 +3,36 @@
   "mwst_prozent": 19,
   "fixpreis_ct": 35,
   "nacht": { "von": 0, "bis": 6 },
-  "aufpreise_netto_ct": [
+  "aufpreise_brutto_ct": [
     {
       "ab": "2026-01-01",
-      "netzentgelt": 6.53,
-      "konzessionsabgabe": 1.4,
-      "umlagen": 2.946,
-      "stromsteuer": 2.05,
-      "tibber": 1.81
+      "netzentgelt": 7.77,
+      "konzessionsabgabe": 1.57,
+      "stromsteuer": 2.44,
+      "offshore_umlage": 1.12,
+      "kwkg_umlage": 0.53,
+      "strom_nev_umlage": 1.855,
+      "beschaffung_tibber": 2.15
     },
     {
       "ab": "2027-01-01",
-      "netzentgelt": 6.83,
-      "konzessionsabgabe": 1.4,
-      "umlagen": 3.621,
-      "stromsteuer": 0.1,
-      "tibber": 1.81
+      "netzentgelt": 7.77,
+      "konzessionsabgabe": 1.57,
+      "stromsteuer": 0.12,
+      "offshore_umlage": 1.12,
+      "kwkg_umlage": 0.53,
+      "strom_nev_umlage": 1.855,
+      "beschaffung_tibber": 2.15
+    },
+    {
+      "ab": "2027-02-01",
+      "netzentgelt": 8.13,
+      "konzessionsabgabe": 1.57,
+      "stromsteuer": 0.12,
+      "offshore_umlage": 1.36,
+      "kwkg_umlage": 0.54,
+      "strom_nev_umlage": 2.412,
+      "beschaffung_tibber": 2.49
     }
   ]
 }

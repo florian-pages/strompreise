@@ -65,8 +65,8 @@ const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin'}).form
 const cache={};let cfg,idx,view='woche',cur,seq=0,pts=[];
 
 const year=y=>y<idx.von.slice(0,4)||y>idx.bis.slice(0,4)?{}:cache[y]??=fetch(`data/${y}.json`,{cache:'no-cache'}).then(r=>r.ok?r.json():{}).catch(()=>{delete cache[y];return{}});
-const extra=s=>{const l=cfg.aufpreise_netto_ct;let p=l[0];for(const q of l)if(q.ab<=s)p=q;return Object.entries(p).reduce((a,[k,v])=>k==='ab'?a:a+v,0)};
-const price=(s,eur)=>$('raw').checked?eur/10:(eur/10+extra(s))*(1+cfg.mwst_prozent/100);
+const extra=s=>{const l=cfg.aufpreise_brutto_ct;let p=l[0];for(const q of l)if(q.ab<=s)p=q;return Object.entries(p).reduce((a,[k,v])=>k==='ab'?a:a+v,0)};
+const price=(s,eur)=>$('raw').checked?eur/10:eur/10*(1+cfg.mwst_prozent/100)+extra(s);
 const fix=()=>{const v=parseFloat($('fix').value.replace(',','.'));return v>0?v:null};
 // Uhrzeit in Stunden für Eintrag i von n, auch an Tagen mit 23 oder 25 Stunden
 function hour(i,n){const q=n>25?4:1,h=i/q;if(n/q===23&&h>=2)return h+1;if(n/q===25&&h>=3)return h-1;return h}
@@ -118,7 +118,7 @@ async function show(){
     $('stats').innerHTML=st.map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
   }else $('stats').innerHTML='<div><span>Für diesen Zeitraum gibt es noch keine Preise.</span></div>';
   $('key').innerHTML='<span>ct/kWh</span>'+(F&&!raw?`<span><i style="background:var(--low)"></i>unter ${de(F)} ct</span><span><i style="background:var(--high)"></i>darüber</span>`:'')+(view==='monat'?'<span>dünne Linie: günstigster bis teuerster Preis des Tages</span>':'');
-  $('info').textContent=(raw?'Reiner Börsenpreis ohne Steuern und Abgaben.':`${cfg.name}. Endpreis inklusive Mehrwertsteuer, ohne monatliche Grundgebühren.`)+' Durchschnitte sind nicht nach eurem Verbrauch gewichtet.'+(!raw&&a<cfg.aufpreise_netto_ct[0].ab?` Vor ${cfg.aufpreise_netto_ct[0].ab.slice(0,4)} mit den Aufpreisen von ${cfg.aufpreise_netto_ct[0].ab.slice(0,4)} gerechnet.`:'');
+  $('info').textContent=(raw?'Reiner Börsenpreis ohne Steuern und Abgaben.':`${cfg.name}. Endpreis inklusive Mehrwertsteuer, ohne monatliche Grundgebühren.`)+' Durchschnitte sind nicht nach eurem Verbrauch gewichtet.'+(!raw&&a<cfg.aufpreise_brutto_ct[0].ab?` Vor ${cfg.aufpreise_brutto_ct[0].ab.slice(0,4)} mit den Aufpreisen von ${cfg.aufpreise_brutto_ct[0].ab.slice(0,4)} gerechnet.`:'');
   draw();hint();
 }
 const hint=()=>{$('tip').textContent=view==='tag'?'Tippe auf einen Balken für den genauen Preis.':view==='jahr'?'Tippe auf einen Monat, um ihn zu öffnen.':'Tippe auf einen Balken, um den Tag zu öffnen.'};
