@@ -26,7 +26,10 @@ button{cursor:pointer}button:disabled{opacity:.35;cursor:default}
 .key{display:flex;flex-wrap:wrap;gap:4px 18px}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 #chart{display:block;width:100%;height:340px;touch-action:pan-y}
 #chart text{fill:var(--mut);font-size:13px}
-#tip{min-height:48px;margin:6px 0 0;font-variant-numeric:tabular-nums}
+#tip{display:flex;flex-direction:column;justify-content:center;min-height:84px;margin:10px 0 6px;padding:8px 14px;background:var(--soft);border-radius:10px;text-align:center;font-variant-numeric:tabular-nums}
+#tip b{font-size:30px;line-height:1.2}
+#current{border:2px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:16px;font-variant-numeric:tabular-nums}
+#current b{display:block;font-size:48px;line-height:1.15}#current b small{font-size:20px}
 .set{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:end;border-top:1px solid var(--line);padding-top:18px;margin-top:14px}
 .set label{display:grid;gap:4px;font-size:14px}.set input{width:150px;font-size:16px}
 .check{display:flex!important;align-items:center;gap:8px;min-height:44px}.set .check input{width:20px;min-height:20px}
@@ -37,14 +40,15 @@ footer{margin-top:24px}footer p{margin:0 0 6px}a{color:inherit}
 <body>
 <main>
 <h1>Unser Strompreis</h1>
+<section id="current" hidden></section>
 <div class="tabs" role="group" aria-label="Zeitraum">
 <button data-v="tag">Tag</button><button data-v="woche">Woche</button><button data-v="monat">Monat</button><button data-v="jahr">Jahr</button>
 </div>
 <div class="nav"><button id="prev" aria-label="Zurück">←</button><h2 id="title" aria-live="polite">Lädt …</h2><button id="now">Heute</button><button id="next" aria-label="Weiter">→</button></div>
 <div class="stats" id="stats"></div>
 <div class="key mut" id="key"></div>
+<div id="tip" aria-live="polite"></div>
 <svg id="chart" role="img" aria-label="Strompreise im gewählten Zeitraum"></svg>
-<p id="tip" class="mut"></p>
 <div class="set">
 <label>Fixpreis zum Vergleich, ct/kWh<input id="fix" inputmode="decimal"></label>
 <label>Datum<input id="date" type="date"></label>
@@ -121,7 +125,7 @@ async function show(){
   $('info').textContent=(raw?'Reiner Börsenpreis ohne Steuern und Abgaben.':`${cfg.name}. Endpreis inklusive Mehrwertsteuer, ohne monatliche Grundgebühren.`)+' Durchschnitte sind nicht nach eurem Verbrauch gewichtet.'+(!raw&&a<cfg.aufpreise_brutto_ct[0].ab?` Vor ${cfg.aufpreise_brutto_ct[0].ab.slice(0,4)} mit den Aufpreisen von ${cfg.aufpreise_brutto_ct[0].ab.slice(0,4)} gerechnet.`:'');
   draw();hint();
 }
-const hint=()=>{$('tip').textContent=view==='tag'?'Tippe auf einen Balken für den genauen Preis.':view==='jahr'?'Tippe auf einen Monat, um ihn zu öffnen.':'Tippe auf einen Balken, um den Tag zu öffnen.'};
+const hint=()=>{$('tip').className='mut';$('tip').textContent=view==='tag'?'Tippe auf einen Balken für den genauen Preis.':view==='jahr'?'Tippe auf einen Monat, um ihn zu öffnen.':'Tippe auf einen Balken, um den Tag zu öffnen.'};
 
 function draw(){
   const s=$('chart'),W=s.clientWidth,H=s.clientHeight,L=34,B=26,T=14,n=pts.length,F=$('raw').checked?null:fix();
@@ -147,10 +151,25 @@ function draw(){
   s.innerHTML=o+`<rect id="mark" y="${T}" height="${H-T-B}" width="${Math.max(bw,2)}" fill="var(--ink)" fill-opacity=".12" visibility="hidden"/>`;
   const at=ev=>Math.max(0,Math.min(n-1,Math.floor((ev.clientX-s.getBoundingClientRect().left-L)/bw)));
   s.onpointermove=s.onpointerdown=ev=>{const i=at(ev),p=pts[i],m=$('mark');m.setAttribute('x',x(i));m.setAttribute('visibility','visible');
-    $('tip').textContent=p.p==null?'Noch keine Preise.':`${p.l}: ${de(p.p)} ct/kWh`+(p.hi!=null?` im Schnitt, ${de(p.lo)} bis ${de(p.hi)} ct`:'')};
+    $('tip').className='';
+    $('tip').innerHTML=p.p==null?'Noch keine Preise.':`<span>${p.l||''}</span><b>${de(p.p)} ct/kWh</b>`+(p.hi!=null?`<span class="mut">Tagesschnitt, ${de(p.lo)} bis ${de(p.hi)} ct</span>`:'')};
   s.onpointerleave=()=>{$('mark')?.setAttribute('visibility','hidden')};
   s.onclick=ev=>{const p=pts[at(ev)];if(p.go&&p.p!=null){cur=p.go;view=view==='jahr'?'monat':'tag';show()}};
   s.style.cursor=view==='tag'?'default':'pointer';
+}
+// Preis der laufenden Viertelstunde, unabhängig vom gewählten Zeitraum
+const berlin=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'});
+async function now(){
+  const s=today(),e=(await year(s.slice(0,4)))[s],box=$('current');
+  box.hidden=false;
+  // deutsche Mitternacht ist 22 oder 23 Uhr UTC; zählt auch an Tagen der Zeitumstellung richtig
+  const start=[-2,-1].map(h=>D(s).getTime()+h*36e5).find(t=>berlin.format(t)===s+' 00:00');
+  const len=e&&(e.length>25?9e5:36e5),i=e&&Math.floor((Date.now()-start)/len);
+  if(!e||e[i]==null){box.innerHTML='<span>Aktueller Strompreis</span><div class="mut">Für jetzt liegt noch kein Preis vor.</div>';return}
+  const F=$('raw').checked?null:fix(),p=price(s,e[i]),t=k=>berlin.format(start+k*len).slice(11);
+  box.style.borderColor=F?`var(${p<F?'--low':'--high'})`:'';
+  box.innerHTML=`<span>Aktueller Strompreis, ${t(i)}–${t(i+1)} Uhr</span><b>${de(p)} <small>ct/kWh</small></b><span class="mut">`
+    +[F&&`${de(Math.abs(F-p))} ct ${p<F?'unter':'über'} dem Fixpreis`,e[i+1]!=null&&`ab ${t(i+1)} Uhr: ${de(price(s,e[i+1]))} ct`].filter(Boolean).join('<br>')+'</span>';
 }
 const clamp=s=>s<idx.von?idx.von:s>idx.bis?idx.bis:s;
 function step(k){
@@ -161,7 +180,10 @@ function step(k){
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 $('now').onclick=()=>{cur=clamp(today());show()};
 document.querySelector('.tabs').onclick=e=>{const v=e.target.dataset.v;if(v){view=v;store.set('view',v);show()}};
-$('fix').oninput=()=>{store.set('fix',$('fix').value);show()};$('raw').onchange=show;
+$('fix').oninput=()=>{store.set('fix',$('fix').value);show();now()};$('raw').onchange=()=>{show();now()};
+// neu laden, sobald ein Tag beginnt, den die geöffnete Seite noch nicht kennt
+const tick=async()=>{if(!cfg)return;if(today()>idx.bis){try{idx=await get('data/index.json');for(const y in cache)delete cache[y];$('date').max=idx.bis}catch{}}now()};
+setInterval(tick,15000);addEventListener('visibilitychange',()=>{if(!document.hidden)tick()});
 $('date').onchange=()=>{if($('date').value){cur=clamp($('date').value);show()}};
 addEventListener('keydown',e=>{if(e.target.matches('input')||e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==='ArrowLeft')step(-1);if(e.key==='ArrowRight')step(1)});
 
@@ -171,6 +193,7 @@ Promise.all([get('tarif.json'),get('data/index.json')]).then(([c,i])=>{
   $('fix').value=store.get('fix')??de(c.fixpreis_ct,0);
   const v=store.get('view');if(['tag','woche','monat','jahr'].includes(v))view=v;
   $('date').min=i.von;$('date').max=i.bis;
+  now();
   show().then(()=>{const ro=new ResizeObserver(draw);ro.observe($('chart'))});
 }).catch(()=>{$('title').textContent='Die Preise konnten nicht geladen werden.'});
 }
